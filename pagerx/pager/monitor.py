@@ -15,8 +15,9 @@ from pagerx.radio.squelch import SquelchGate
 
 
 class PagerMonitor:
-    def __init__(self, channels: tuple[PagerChannel, ...]) -> None:
+    def __init__(self, channels: tuple[PagerChannel, ...], *, backend: str = "hackrf") -> None:
         self.channels = channels
+        self._backend = backend
         self.selected_index = 0
         self.pocsag = PocsagDecoder()
         self.flex = FlexDecoder()
@@ -52,7 +53,7 @@ class PagerMonitor:
         return [proto for proto in ordered if proto in enabled]
 
     def process_iq(self, chunk: bytes, now: float) -> list[PagerMessage]:
-        iq = IQConverter.from_bytes(chunk)
+        iq = IQConverter.from_radio_bytes(chunk, self._backend)
         if iq.size == 0:
             return []
         channel = self.selected_channel()

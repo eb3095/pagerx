@@ -2,20 +2,20 @@
 
 from __future__ import annotations
 
-import signal
 import time
 from typing import Literal
 
 from rich.live import Live
 
 from pagerx.app.channel_store import ChannelStore
+from pagerx.app.shutdown import ShutdownCoordinator
 from pagerx.config import SnifferConfig
 from pagerx.config_file import ConfigStore
 from pagerx.decode.tracker import DecodeTracker
 from pagerx.discover.session import DiscoverySession
 from pagerx.log_writer import LogWriter
 from pagerx.pager.monitor import PagerMonitor
-from pagerx.radio.hackrf import HackRFReceiver
+from pagerx.radio.receiver import make_receiver
 from pagerx.ui.display import PagerDisplay
 from pagerx.ui.inline_editor import InlineEditor
 from pagerx.ui.keyboard import drain_edit_events, drain_keys, restore_terminal, terminal_session
@@ -34,7 +34,10 @@ class PagerXSniffer:
         self.config = config
         self.config_store = config_store or ConfigStore()
         self.channel_store = ChannelStore(self.config_store)
-        self.monitor = PagerMonitor(self.channel_store.merged_channels())
+        self.monitor = PagerMonitor(
+            self.channel_store.merged_channels(),
+            backend=config.radio.backend,
+        )
         self.display = PagerDisplay(sound_enabled=config.sound_enabled)
         self.scanner_display = ScannerDisplay(self.monitor)
         self.editor = InlineEditor()
@@ -42,7 +45,7 @@ class PagerXSniffer:
         self.tracker = DecodeTracker()
         self.dashboard: DashboardMode = "pager"
         self.discovery: DiscoverySession | None = None
-        self.receiver = HackRFReceiver(
+        self.receiver = make_receiver(
             config.radio,
             freq_hz=self.monitor.selected_channel().freq_hz,
         )
@@ -214,15 +217,19 @@ class PagerXSniffer:
                 self.display.push(msg)
                 self.log_writer.log_message(msg)
 
+    def _teardown_live(self) -> None:
+        if self.discovery is not None:
+            self.discovery.cancel()
+            self.discovery.stop()
+            self.discovery = None
+        self.receiver.stop(fast=True)
+        self.log_writer.close()
+
     def run_live(self) -> None:
         self.receiver.start()
-        running = True
-
-        def handle_sigint(_signum: int, _frame: object) -> None:
-            nonlocal running
-            running = False
-
-        signal.signal(signal.SIGINT, handle_sigint)
+        shutdown = ShutdownCoordinator()
+        shutdown.on_exit(self._teardown_live)
+        shutdown.install()
         try:
             with terminal_session():
                 with Live(
@@ -233,15 +240,17 @@ class PagerXSniffer:
                     transient=False,
                 ) as live:
                     last_render = 0.0
-                    while running:
+                    while shutdown.running:
                         now = time.time()
-                        running = self._handle_keys()
-                        if not running:
+                        if not self._handle_keys():
+                            shutdown.running = False
                             break
                         if self.discovery is not None:
                             self._tick_discovery()
                         else:
-                            chunk = self.receiver.read_chunk()
+                            chunk = self.receiver.read_chunk(
+                                timeout=0.0 if not shutdown.running else 0.05
+                            )
                             if chunk:
                                 self._ingest_messages(now, chunk)
                             elif self.receiver.exited:
@@ -250,12 +259,7 @@ class PagerXSniffer:
                             live.update(self._render())
                             last_render = now
         finally:
-            if self.discovery is not None:
-                self.discovery.cancel()
-                self.discovery.stop()
-                self.discovery = None
-            self.receiver.stop()
-            self.log_writer.close()
+            shutdown.cleanup()
             restore_terminal()
 
     def run_file(self, path: str) -> None:

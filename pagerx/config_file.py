@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any, Optional
 
-from pagerx.config import RadioConfig, SnifferConfig
+from pagerx.config import SnifferConfig
 from pagerx.pager.channels import merge_channel_lists
 
 DEFAULT_CONFIG_DIR = Path.home() / ".config" / "pagerx"
@@ -71,6 +71,9 @@ class UserConfig:
     lna: int = 24
     vga: int = 40
     amp_enable: bool = True
+    backend: str = "auto"
+    tuner_gain: float = 40
+    ppm_error: int = 0
     sound_enabled: bool = True
     refresh_hz: float = 2.0
     show_banner: bool = True
@@ -99,14 +102,17 @@ class UserConfig:
             self.pager_channels or DEFAULT_PAGER_CHANNELS,
             self.discovered_channels,
         )
-        return SnifferConfig(
+        from pagerx.radio.backends import resolve_backend
+
+        return SnifferConfig.from_preset(
             refresh_hz=self.refresh_hz,
             sound_enabled=self.sound_enabled,
-            radio=RadioConfig(
-                lna_gain=self.lna,
-                vga_gain=self.vga,
-                amp_enable=self.amp_enable,
-            ),
+            lna=self.lna,
+            vga=self.vga,
+            amp_enable=self.amp_enable,
+            backend=resolve_backend(self.backend),
+            tuner_gain=self.tuner_gain,
+            ppm_error=self.ppm_error,
             pager_channels=tuple(channels),
         )
 

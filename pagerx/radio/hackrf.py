@@ -9,6 +9,7 @@ import subprocess
 from typing import Optional
 
 from pagerx.config import CHUNK_SAMPLES, HACKRF_BINARY_PATHS, SAMPLE_RATE, RadioConfig
+from pagerx.radio.process_util import stop_subprocess
 
 
 class HackRFReceiver:
@@ -77,14 +78,10 @@ class HackRFReceiver:
         if was_running:
             self.start()
 
-    def stop(self) -> None:
+    def stop(self, *, fast: bool = False) -> None:
         if not self._proc:
             return
-        self._proc.terminate()
-        try:
-            self._proc.wait(timeout=2)
-        except subprocess.TimeoutExpired:
-            self._proc.kill()
+        stop_subprocess(self._proc, fast=fast, prefer_sigint=not fast)
         self._proc = None
 
     @property

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 
@@ -16,7 +16,7 @@ from pagerx.dsp.fsk_demodulator import FSKDemodulator
 from pagerx.dsp.iq import IQConverter
 from pagerx.dsp.waveform import WaveformScope
 from pagerx.pager.channels import discovery_entry
-from pagerx.radio.hackrf import HackRFReceiver
+from pagerx.radio.receiver import make_receiver
 
 DiscoveryStatus = Literal["running", "done", "cancelled", "error"]
 
@@ -38,7 +38,7 @@ class DiscoverySession:
     min_score_db: float = 6.0
     waveform: WaveformScope | None = None
     _plan: object = field(default_factory=lambda: UHF_WIDE_PLAN, repr=False)
-    _receiver: HackRFReceiver | None = field(default=None, repr=False)
+    _receiver: Any | None = field(default=None, repr=False)
     _chunks: list = field(default_factory=list, repr=False)
     _started_at: float = field(default=0.0, repr=False)
     _deadline: float = field(default=0.0, repr=False)
@@ -64,7 +64,7 @@ class DiscoverySession:
             message=f"Scanning {plan.start_mhz:.3f}–{plan.stop_mhz:.3f} MHz",
             total_s=self.dwell_seconds,
         )
-        self._receiver = HackRFReceiver(
+        self._receiver = make_receiver(
             self.radio,
             freq_hz=plan.center_hz,
             sample_rate=plan.sample_rate,
@@ -97,7 +97,7 @@ class DiscoverySession:
 
         raw = self._receiver.read_chunk(timeout=0.05)
         if raw:
-            iq = IQConverter.from_bytes(raw)
+            iq = IQConverter.from_radio_bytes(raw, self.radio.backend)
             if iq.size:
                 self._chunks.append(iq)
                 self._feed_waveform(iq)
@@ -148,5 +148,5 @@ class DiscoverySession:
 
     def _shutdown(self) -> None:
         if self._receiver:
-            self._receiver.stop()
+            self._receiver.stop(fast=True)
             self._receiver = None

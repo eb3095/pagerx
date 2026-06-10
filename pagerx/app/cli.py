@@ -12,6 +12,7 @@ from pagerx.discover.survey import DiscoverySurvey
 from pagerx.app.sniffer import PagerXSniffer
 from pagerx.config import SnifferConfig
 from pagerx.config_file import DEFAULT_CONFIG_PATH, ConfigStore, UserConfig
+from pagerx.radio.backends import resolve_backend
 
 BANNER = r"""
    ___                    __  __
@@ -70,7 +71,13 @@ def build_parser(defaults: UserConfig) -> argparse.ArgumentParser:
     )
 
     parser.add_argument("--config", type=Path, help=f"Path to config JSON (default: {DEFAULT_CONFIG_PATH})")
-    parser.add_argument("--file", default=defaults.replay_file, help="Replay IQ file instead of live HackRF")
+    parser.add_argument(
+        "--backend",
+        choices=["auto", "hackrf", "rtlsdr"],
+        default=defaults.backend,
+        help="SDR backend preference (falls back to the other device if unavailable)",
+    )
+    parser.add_argument("--file", default=defaults.replay_file, help="Replay IQ file instead of live RX")
     parser.add_argument("--lna", type=int, default=defaults.lna, help="LNA gain 0-40 dB")
     parser.add_argument("--vga", type=int, default=defaults.vga, help="VGA gain 0-62 dB")
     parser.add_argument("--refresh", type=float, default=defaults.refresh_hz, help="Dashboard refresh rate in Hz")
@@ -84,6 +91,7 @@ def resolve_config(args: argparse.Namespace, user: UserConfig) -> SnifferConfig:
     user.lna = args.lna
     user.vga = args.vga
     user.refresh_hz = args.refresh
+    user.backend = args.backend
     return user.to_sniffer_config()
 
 

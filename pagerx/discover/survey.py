@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Callable, Iterable
+from typing import Any, Callable, Iterable
 
 import numpy as np
 
@@ -20,7 +20,7 @@ from pagerx.discover.bands import (
 from pagerx.dsp.fsk_demodulator import FSKDemodulator
 from pagerx.dsp.iq import IQConverter
 from pagerx.pager.channels import discovery_entry
-from pagerx.radio.hackrf import HackRFReceiver
+from pagerx.radio.receiver import make_receiver
 
 
 @dataclass(frozen=True)
@@ -128,7 +128,7 @@ class DiscoverySurvey:
 
     def _collect_iq(
         self,
-        receiver: HackRFReceiver,
+        receiver: Any,
         dwell_seconds: float,
     ) -> np.ndarray:
         deadline = time.time() + dwell_seconds
@@ -139,7 +139,7 @@ class DiscoverySurvey:
                 if receiver.exited:
                     raise RuntimeError(receiver.exit_message())
                 continue
-            chunk = IQConverter.from_bytes(raw)
+            chunk = IQConverter.from_radio_bytes(raw, self.radio.backend)
             if chunk.size:
                 chunks.append(chunk)
         if not chunks:
@@ -148,7 +148,7 @@ class DiscoverySurvey:
 
     def _survey_wideband(self, plan: WidebandPlan, *, dwell_seconds: float) -> list[ChannelHit]:
         self._progress(f"Surveying {plan.name} ({plan.start_mhz:.3f}-{plan.stop_mhz:.3f} MHz)…")
-        receiver = HackRFReceiver(
+        receiver = make_receiver(
             self.radio,
             freq_hz=plan.center_hz,
             sample_rate=plan.sample_rate,
@@ -173,7 +173,7 @@ class DiscoverySurvey:
         centers = channel_centers(plan.start_mhz, plan.stop_mhz, plan.step_mhz)
         per_channel = max(0.05, dwell_seconds / max(len(centers), 1))
         powers: dict[float, float] = {}
-        receiver = HackRFReceiver(
+        receiver = make_receiver(
             self.radio,
             freq_hz=int(round(centers[0] * 1_000_000)),
             sample_rate=plan.sample_rate,
@@ -205,7 +205,7 @@ class DiscoverySurvey:
     ) -> list[ChannelHit]:
         if not hits:
             return hits
-        receiver = HackRFReceiver(self.radio, freq_hz=receiver_freq_hz)
+        receiver = make_receiver(self.radio, freq_hz=receiver_freq_hz)
         receiver.start()
         try:
             annotated: list[ChannelHit] = []

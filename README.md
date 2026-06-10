@@ -109,7 +109,7 @@ Global:
 
 - `P` — pager dashboard
 - `S` — scanner dashboard
-- `Ctrl+C` — exit
+- `Ctrl+C` — quit (fast teardown; second press force-exits)
 
 Both dashboards:
 
